@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import math
 import re
 import statistics
 import unicodedata
 from collections import Counter
-from dataclasses import asdict, dataclass
-from difflib import SequenceMatcher
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -296,7 +295,7 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
             }
             if semantic:
                 feat["embedding_cosine"] = semantic_matrix[i][j]
-            score, parts = risk_score(feat)
+            score, parts, direct_score, structural_score = risk_score(feat)
             if best is None or score > best["risk_score"]:
                 best = {
                     "source_document": source_name,
@@ -306,6 +305,8 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
                     "source_excerpt": source.text,
                     "metrics": feat,
                     "risk_score": score,
+                    "direct_similarity_score": direct_score,
+                    "structural_semantic_score": structural_score,
                     "score_components": parts,
                 }
         if best:
@@ -316,7 +317,12 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
     # Source-level aggregation avoids a single short phrase dominating the whole document.
     selected = pairs[: min(10, max(3, math.ceil(len(pairs) * 0.2)))]
     global_score = float(np.mean([p["risk_score"] for p in selected])) if selected else 0.0
-    classification = "baixo" if global_score < 25 else ("suspeita_parafrase_ou_reaproveitamento" if global_score < 65 else "alta_similaridade_direta")
+    direct_global = float(np.mean([p["direct_similarity_score"] for p in selected])) if selected else 0.0
+    structural_global = float(np.mean([p["structural_semantic_score"] for p in selected])) if selected else 0.0
+    classification = "baixo" if global_score < 25 else (
+        "alta_similaridade_direta" if global_score >= 65 and direct_global >= 55
+        else "suspeita_parafrase_ou_reaproveitamento"
+    )
     metric_summary = {
         key: float(np.mean([p["metrics"].get(key, 0.0) for p in selected]))
         for key in sorted({k for p in selected for k in p["metrics"]})
@@ -325,6 +331,8 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
         "schema_version": "1.0",
         "analyzer": "PlagioLab MVP 0.1.0",
         "global_risk_score": round(global_score, 2),
+        "direct_similarity_score": round(direct_global, 2),
+        "structural_semantic_score": round(structural_global, 2),
         "calibrated_plagiarism_probability": None,
         "probability_note": "Não há corpus rotulado nem modelo calibrado; o índice é heurístico e não deve ser lido como probabilidade de plágio.",
         "risk_class": classification,
@@ -350,7 +358,7 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
     }
 
 
-def risk_score(metrics: dict[str, float]) -> tuple[float, dict[str, float]]:
+def risk_score(metrics: dict[str, float]) -> tuple[float, dict[str, float], float, float]:
     weights = {
         "word_ngram_jaccard": 0.22,
         "winnowing_fingerprint_jaccard": 0.10,
@@ -366,7 +374,12 @@ def risk_score(metrics: dict[str, float]) -> tuple[float, dict[str, float]]:
     total_weight = sum(active.values()) or 1.0
     parts = {k: metrics[k] * w / total_weight * 100 for k, w in active.items()}
     score = max(0.0, min(100.0, sum(parts.values())))
-    return score, {k: round(v, 3) for k, v in parts.items()}
+    direct_keys = ["word_ngram_jaccard", "winnowing_fingerprint_jaccard", "character_ngram_jaccard", "levenshtein_similarity"]
+    structural_keys = ["stemmed_word_jaccard", "tfidf_cosine", "bm25_normalized", "jensen_shannon_similarity", "embedding_cosine"]
+    def weighted_group(keys: list[str]) -> float:
+        group = [(metrics[k], weights[k]) for k in keys if k in metrics]
+        return 100 * sum(v*w for v, w in group) / max(sum(w for _, w in group), 1e-9)
+    return score, {k: round(v, 3) for k, v in parts.items()}, weighted_group(direct_keys), weighted_group(structural_keys)
 
 
 def _style_alerts(paragraphs: list[str], block_size: int = 4) -> list[dict[str, Any]]:
