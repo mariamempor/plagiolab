@@ -19,7 +19,7 @@ from nltk.stem.snowball import SnowballStemmer
 
 WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)?", re.UNICODE)
 SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
-REF_HEADING_RE = re.compile(r"^\s*(refer[eê]ncias|bibliografia|references|works cited)\s*$", re.I)
+REF_HEADING_RE = re.compile(r"^\s*(refer[eê]ncias|bibliografia|references|works cited)\b.*$", re.I)
 QUOTE_RE = re.compile(r"[“\"]([^“”\"]{35,})[”\"]|‘([^‘’]{35,})’")
 
 FUNCTION_WORDS = set("a ao aos as à às o os um uma uns umas de do da dos das em no na nos nas por para com sem sob sobre entre e ou mas se que como quando porque embora também já ainda não sim ser estar ter haver fazer seu sua seus suas este esta isso esse essa aquele aquela quem qual onde cujo lhe lhes me te nos vos eu tu ele ela nós vocês eles elas".split())
