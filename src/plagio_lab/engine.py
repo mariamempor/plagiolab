@@ -372,8 +372,9 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
         "text_statistics": {
             "suspect_words_analyzed": sum(len(words(s.text)) for s in suspect_segments),
             "reference_documents": len(reference_texts),
-            "suspect_paragraphs_analyzed": len(suspect_segments),
-            "reference_paragraphs_analyzed": len(ref_segments),
+            "suspect_segments_analyzed": len(suspect_segments),
+            "reference_segments_analyzed": len(ref_segments),
+            "segmentation_unit": "sentences for PDF; paragraphs for DOCX/TXT",
             "suspect_entropy_bits_per_token": entropy_bits(suspect_text),
             "suspect_unigram_perplexity_diagnostic": round(2 ** entropy_bits(suspect_text), 3),
             "exclusions": {"suspect": suspect_excluded, "references": excluded_by_source},
@@ -429,7 +430,7 @@ def _style_alerts(paragraphs: list[str], block_size: int = 4) -> list[dict[str, 
         if unusual:
             alerts.append({
                 "block_index": idx,
-                "paragraph_range": [idx*block_size, min((idx+1)*block_size-1, len(paragraphs)-1)],
+                "segment_range": [idx*block_size, min((idx+1)*block_size-1, len(paragraphs)-1)],
                 "type": "desvio_estilometrico",
                 "z_scores": unusual,
                 "block_metrics": f,
