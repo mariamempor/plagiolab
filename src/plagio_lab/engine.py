@@ -19,6 +19,8 @@ from nltk.stem.snowball import SnowballStemmer
 
 WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)?", re.UNICODE)
 SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
+PDF_SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÀ-Þ0-9“\"(])")
+PDF_ABBREVIATION_RE = re.compile(r"\b(?:et\s+al|e\.g|i\.e|etc|Dr|Prof|Sr|Sra|p|pp|n|v|ed|no|art|ibid)\.", re.I)
 REF_HEADING_RE = re.compile(r"^\s*(refer[eê]ncias|bibliografia|references|works cited)\b.*$", re.I)
 QUOTE_RE = re.compile(r"[“\"]([^“”\"]{35,})[”\"]|‘([^‘’]{35,})’")
 
@@ -34,6 +36,13 @@ class Segment:
     end_char: int
     quoted: bool = False
     indented: bool = False
+
+
+def split_pdf_sentences(text: str) -> list[str]:
+    """Split extracted PDF text without treating common academic abbreviations as sentence ends."""
+    protected = PDF_ABBREVIATION_RE.sub(lambda m: m.group(0).replace(".", "\uE000"), text)
+    parts = [p.replace("\uE000", ".").strip() for p in PDF_SENTENCE_BOUNDARY_RE.split(protected)]
+    return [p for p in parts if p]
 
 
 def extract_document(path: str | Path) -> list[tuple[str, bool]]:
@@ -69,7 +78,7 @@ def extract_document(path: str | Path) -> list[tuple[str, bool]]:
             if paragraph:
                 # Many journal PDFs provide line breaks but no blank paragraph gap.
                 # Sentence segmentation keeps comparisons and highlighted matches local.
-                sentences = [s.strip() for s in SENTENCE_RE.split(paragraph) if s.strip()]
+                sentences = split_pdf_sentences(paragraph)
                 result.extend((sentence, indented) for sentence in sentences)
         return result
     raise ValueError(f"Formato não suportado: {suffix}. Use PDF, DOCX ou TXT.")
