@@ -67,7 +67,10 @@ def extract_document(path: str | Path) -> list[tuple[str, bool]]:
             indented = len(first_line) - len(first_line.lstrip()) >= 6
             paragraph = re.sub(r"\s+", " ", block).strip()
             if paragraph:
-                result.append((paragraph, indented))
+                # Many journal PDFs provide line breaks but no blank paragraph gap.
+                # Sentence segmentation keeps comparisons and highlighted matches local.
+                sentences = [s.strip() for s in SENTENCE_RE.split(paragraph) if s.strip()]
+                result.extend((sentence, indented) for sentence in sentences)
         return result
     raise ValueError(f"Formato não suportado: {suffix}. Use PDF, DOCX ou TXT.")
 
