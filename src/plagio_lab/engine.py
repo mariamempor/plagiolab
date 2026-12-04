@@ -57,8 +57,18 @@ def extract_document(path: str | Path) -> list[tuple[str, bool]]:
         from pypdf import PdfReader
 
         reader = PdfReader(str(path))
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-        return [(p, False) for p in re.split(r"\n\s*\n|(?<=\.)\s{2,}", text)]
+        # Layout mode preserves paragraph gaps/indentation that default extraction
+        # often discards, which is essential for segment-level comparisons.
+        text = "\n".join(page.extract_text(extraction_mode="layout") or "" for page in reader.pages)
+        text = re.sub(r"(?m)^\s*\d+\s*$", "", text)  # remove standalone page numbers
+        result = []
+        for block in re.split(r"\n[ \t]*\n+", text):
+            first_line = block.splitlines()[0] if block.splitlines() else ""
+            indented = len(first_line) - len(first_line.lstrip()) >= 6
+            paragraph = re.sub(r"\s+", " ", block).strip()
+            if paragraph:
+                result.append((paragraph, indented))
+        return result
     raise ValueError(f"Formato não suportado: {suffix}. Use PDF, DOCX ou TXT.")
 
 
