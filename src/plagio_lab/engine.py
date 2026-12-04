@@ -270,6 +270,7 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
     tfidf_matrix = matrix[:n_sus]
     ref_matrix = matrix[n_sus:]
     idf, avgdl = _bm25_idf(all_texts)
+    cosine_matrix = cosine_similarity(tfidf_matrix, ref_matrix)
     semantic_matrix: dict[int, list[float]] = {}
     if semantic:
         for i, seg in enumerate(suspect_segments):
@@ -281,8 +282,16 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
     features_by_segment: list[dict[str, float]] = []
     for i, query in enumerate(suspect_segments):
         best: dict[str, Any] | None = None
-        for j, (source_name, source) in enumerate(ref_segments):
-            cosine = float(cosine_similarity(tfidf_matrix[i], ref_matrix[j])[0, 0])
+        # Retrieve a bounded candidate set before expensive character/edit metrics.
+        # Union TF-IDF neighbors with BM25 neighbors so rare shared terms remain discoverable.
+        candidate_count = min(20, len(ref_segments))
+        cosine_ids = np.argpartition(cosine_matrix[i], -candidate_count)[-candidate_count:]
+        bm25_values = [bm25_score(query.text, source.text, avgdl, idf) for _, source in ref_segments]
+        bm25_ids = np.argsort(bm25_values)[-min(8, len(ref_segments)):]
+        candidate_ids = sorted(set(map(int, cosine_ids)) | set(map(int, bm25_ids)))
+        for j in candidate_ids:
+            source_name, source = ref_segments[j]
+            cosine = float(cosine_matrix[i, j])
             feat = {
                 "word_ngram_jaccard": jaccard(word_ngrams(query.text), word_ngrams(source.text)),
                 "winnowing_fingerprint_jaccard": jaccard(winnowed_fingerprints(query.text), winnowed_fingerprints(source.text)),
@@ -290,7 +299,7 @@ def analyze_texts(suspect_text: str, reference_texts: dict[str, str], *, semanti
                 "stemmed_word_jaccard": stemmed_word_jaccard(query.text, source.text),
                 "levenshtein_similarity": levenshtein_similarity(query.text, source.text),
                 "tfidf_cosine": cosine,
-                "bm25_normalized": bm25_score(query.text, source.text, avgdl, idf),
+                "bm25_normalized": bm25_values[j],
                 "jensen_shannon_similarity": js_similarity(query.text, source.text),
             }
             if semantic:
@@ -420,4 +429,5 @@ def analyze_files(suspect_path: str | Path, reference_paths: Iterable[str | Path
 
 def write_report(report: dict[str, Any], output: str | Path) -> None:
     Path(output).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
 
